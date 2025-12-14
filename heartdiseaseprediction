@@ -1,0 +1,134 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.preprocessing import LabelEncoder
+from sklearn.model_selection import (train_test_split, cross_val_score,
+                                     StratifiedKFold)
+from sklearn.svm import SVC
+from sklearn.naive_bayes import GaussianNB
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, confusion_matrix
+from imblearn.over_sampling import RandomOverSampler
+import pickle
+import os
+# Load the dataset
+print("Loading heart disease dataset...")
+df = pd.read_csv("heart.csv")
+print("Dataset loaded successfully!")
+print("\nFirst 5 rows:")
+print(df.head())
+print("\nDataset info:")
+print(df.info())
+# Handle missing values
+df.fillna(df.mean(), inplace=True)
+
+# Encode categorical features
+le = LabelEncoder()
+for col in df.select_dtypes(include='object').columns:
+    df[col] = le.fit_transform(df[col])
+
+# Visualize data (EDA)
+print("Creating visualizations...")
+plt.figure(figsize=(8, 6))
+sns.countplot(x='target', data=df)
+plt.title('Target Distribution')
+plt.savefig('target_distribution.png')
+plt.show()
+
+plt.figure(figsize=(10, 8))
+sns.heatmap(df.corr(), cmap='coolwarm', annot=True)
+plt.title('Feature Correlation Matrix')
+plt.savefig('correlation_matrix.png')
+plt.show()
+print("Visualizations displayed and saved as PNG files.")
+
+# Split Features & Target
+X = df.drop('target', axis=1)
+y = df['target']
+# Handle Imbalanced Data
+ros = RandomOverSampler(random_state=42)
+X_res, y_res = ros.fit_resample(X, y)
+
+# Train-Test Split
+X_train, X_test, y_train, y_test = train_test_split(
+    X_res, y_res, test_size=0.2, random_state=42, stratify=y_res
+)
+# Train Multiple Models
+models = {
+    "SVM": SVC(kernel='rbf', C=1, gamma='scale'),
+    "Naive Bayes": GaussianNB(),
+    "Decision Tree": DecisionTreeClassifier(),
+    "Random Forest": RandomForestClassifier(n_estimators=100,
+                                            random_state=42)
+}
+
+print("\nTraining models...")
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    y_pred = model.predict(X_test)
+    print(f"{name} Accuracy: {accuracy_score(y_test, y_pred):.2f}")
+# Confusion Matrix
+print("\nGenerating confusion matrix...")
+y_pred_svm = models['SVM'].predict(X_test)
+cm = confusion_matrix(y_test, y_pred_svm)
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues')
+plt.title('SVM Confusion Matrix')
+plt.savefig('confusion_matrix.png')
+plt.show()
+print("Confusion matrix displayed and saved as confusion_matrix.png")
+
+# Enhanced Cross-Validation
+print("\nPerforming enhanced cross-validation...")
+
+# Handle any potential gender column encoding (if exists)
+if 'gender' in X_res.columns:
+    le_gender = LabelEncoder()
+    X_res['gender'] = le_gender.fit_transform(X_res['gender'])
+
+# Fill any remaining NaN values
+X_res = X_res.fillna(0)
+
+# Ensure y_res is 1D array
+if len(y_res.shape) > 1:
+    y_res = y_res.values.ravel()
+
+# Enhanced models with better parameters
+enhanced_models = {
+    "Decision Tree": DecisionTreeClassifier(random_state=42),
+    "Random Forest": RandomForestClassifier(n_estimators=100, random_state=42),
+    "SVM": SVC(random_state=42)
+}
+
+cv_scoring = 'accuracy'
+stratified_kfold = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+for model_name, model in enhanced_models.items():
+    try:
+        scores = cross_val_score(
+            model,
+            X_res,
+            y_res,
+            cv=stratified_kfold,
+            scoring=cv_scoring,
+            n_jobs=-1,
+            error_score='raise'
+        )
+        print("=" * 50)
+        print(f"Model: {model_name}")
+        print(f"Scores: {scores}")
+        print(f"Mean Accuracy: {scores.mean():.4f}")
+        print(f"Std Deviation: {scores.std():.4f}")
+    except Exception as e:
+        print("=" * 50)
+        print(f"Model: {model_name} failed with error:")
+        print(e)
+
+# Create model directory if it doesn't exist
+os.makedirs("model", exist_ok=True)
+
+# Save Best Model
+best_model = models['Random Forest']  # choose the one with highest accuracy
+pickle.dump(best_model, open("model/heart_model.pkl", "wb"))
+print("Model saved successfully!")
